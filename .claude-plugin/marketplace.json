@@ -1,0 +1,14 @@
+{
+  "name": "spec-plan",
+  "description": "Da ideia ao plano de construção, só conversando. Para quem não programa.",
+  "owner": {
+    "name": "Samuel Sublate"
+  },
+  "plugins": [
+    {
+      "name": "spec-plan",
+      "source": "./plugins/spec-plan",
+      "description": "Entrevista guiada que transforma a ideia de um app em especificação e plano de construção em fases e ondas, para quem não programa."
+    }
+  ]
+}

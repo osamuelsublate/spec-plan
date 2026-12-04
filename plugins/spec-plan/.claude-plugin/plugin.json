@@ -1,0 +1,9 @@
+{
+  "name": "spec-plan",
+  "description": "Entrevista guiada que transforma a ideia de um app em especificação e plano de construção em fases e ondas, para quem não programa.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Samuel Sublate"
+  },
+  "repository": "https://github.com/osamuelsublate/spec-plan"
+}
