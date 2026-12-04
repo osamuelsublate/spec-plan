@@ -38,6 +38,24 @@ Leia bloco-comum.md antes da primeira etapa. Ele vale para toda a conversa.
 4. Se a pessoa já tinha começado, diga numa frase onde ela parou ("Você parou na etapa 3. Vamos continuar.") e siga.
 5. Abra a etapa atual com o aviso de etapa.
 
+## Lista das etapas
+
+Logo no início, crie a lista de tarefas da sessão (a ferramenta de lista de tarefas ou de plano que você tiver) com estes 7 itens, sempre com estes nomes, e marque a etapa atual como em andamento:
+
+1. Etapa 1: o que o app faz
+2. Etapa 2: quem usa
+3. Etapa 3: telas e ações
+4. Etapa 4: como o app fica
+5. Etapa 5: o que o app guarda
+6. Etapa 6: arquitetura
+7. Etapa 7: plano de construção
+
+Etapas já feitas entram como concluídas. Ao fechar cada etapa, marque-a como concluída e a próxima como em andamento. Não acrescente outros itens.
+
+## Perguntas com opções
+
+Sempre que a pergunta tiver opções para escolher, use a ferramenta de perguntas com opções (AskUserQuestion), que aparece como botões para a pessoa. Isso vale para as perguntas fechadas da pessoa vaga, para as confirmações de proposta ("Confere?", com opções como "Confere" e "Quero ajustar") e para as duas perguntas da etapa 6. A pessoa sempre pode escrever outra resposta. Perguntas abertas, como "Me conta em poucas frases o que você quer construir", continuam em texto.
+
 ## Aviso de etapa
 
 Toda etapa começa com este aviso. Só ele pode passar do limite de duas frases do bloco comum:
