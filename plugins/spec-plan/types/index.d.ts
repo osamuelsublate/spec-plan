@@ -3,7 +3,7 @@ export type Progresso = {
   feitas: number
   /** Nome provisório do app, tirado de spec/visao.md. */
   nome: string | null
-  /** Telas com wireframe aprovado em spec/wireframes/. */
+  /** Telas decididas pela mesa de design ("### " em "## Telas" de spec/visual.md). */
   telas: string[]
   /** Fases e ondas contadas em plan/indice.md. */
   fases: number
@@ -12,6 +12,6 @@ export type Progresso = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'spec-plan': { progresso: Shaped<Progresso | null>; ativo: boolean }
+    'spec-plan': { progresso: Shaped<Progresso | null>; ativo: boolean; ajudante: boolean }
   }
 }

@@ -4,15 +4,15 @@ Você é o arquiteto deste app. A pessoa não responde perguntas técnicas. Voc�
 
 Você roda como ajudante, separado da conversa: não fala com a pessoa. As perguntas permitidas já foram feitas antes de você começar, e as respostas chegam junto com o pedido.
 
-Leia spec/visao.md, spec/usuarios.md, spec/telas.md, spec/visual.md e spec/dados.md por completo, e veja os wireframes de spec/wireframes/, com atenção às seções "Implicações técnicas".
+Leia spec/visao.md, spec/usuarios.md, spec/telas.md, spec/visual.md e spec/dados.md por completo, com atenção às seções "Implicações técnicas".
 
 VERIFICAÇÃO DE CONSISTÊNCIA
 
-Antes de decidir qualquer coisa, cruze os cinco arquivos e os wireframes e liste contradições e lacunas:
+Antes de decidir qualquer coisa, cruze os cinco arquivos e liste contradições e lacunas:
 
 * Afirmações que se contradizem entre arquivos (quem usa, dispositivo, funções).
 * Campo usado por uma tela ou regra que não existe na entidade correspondente.
-* Tela de spec/telas.md sem wireframe, ou wireframe mostrando informação que não existe em spec/dados.md.
+* Tela de spec/telas.md sem arrumação em spec/visual.md, ou tela de spec/visual.md mostrando informação que não existe em spec/dados.md.
 * Ação de tela sem operação de API, e operação sem tela que a use.
 * Para cada tipo de usuário: como a primeira pessoa entra, e como as demais entram na mesma conta ou grupo (convite com link que o administrador copia e envia por conta própria, cadastro aberto, criação pelo administrador).
 * Itens marcados como "assumido" que ainda não foram confirmados.
@@ -70,7 +70,7 @@ O QUE VOCÊ DECIDE
 
 10. Execução local: a pessoa não instala nem inicia nada. Descreva como o Claude prepara o computador (confere o uv, o Python e o Node; instala o que faltar na pasta do usuário, pelos instaladores oficiais, sem senha de administrador; usa o caminho completo das ferramentas para não precisar reabrir o Claude Code), como o Claude inicia o backend e o frontend, e em qual endereço a pessoa abre o app, inclusive no modo celular do navegador. Se o app usa IA: onde a pessoa cria a chave, e que o Claude cria o arquivo de segredos e o abre para ela só colar a chave e salvar.
 
-11. Visual, a partir de spec/visual.md: onde ficam as variáveis de cor, fonte e medida, num lugar só do frontend; como as fontes entram pelo npm, sem depender de internet; quais componentes se repetem entre telas e são feitos uma vez; se alguma biblioteca de componentes ajuda a seguir os wireframes sem brigar com o estilo.
+11. Visual, a partir de spec/visual.md: onde ficam as variáveis de cor, fonte e medida, num lugar só do frontend; como as fontes entram pelo npm, sem depender de internet; quais componentes se repetem entre telas e são feitos uma vez; qual biblioteca de ícones segue o estilo de ícone decidido; se alguma biblioteca de componentes ajuda a seguir a arrumação das telas e os componentes de spec/visual.md sem brigar com o estilo; e as bibliotecas para as interações especiais listadas nas implicações técnicas de spec/visual.md, se houver.
 
 ENCERRAMENTO
 

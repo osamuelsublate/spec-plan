@@ -23,6 +23,8 @@ const progresso = atom({ plugin: 'spec-plan', key: 'progresso' } as const, null,
 })
 // Ligado quando o /spec-plan roda ou quando a pasta tem uma entrevista pela metade.
 const ativo = atom({ plugin: 'spec-plan', key: 'ativo' } as const, false)
+// Ligado enquanto um ajudante (mesa de design, pesquisa, plano) trabalha.
+const ajudante = atom({ plugin: 'spec-plan', key: 'ajudante' } as const, false)
 
 async function existe($: Engine, caminho: string): Promise<boolean> {
   try {
@@ -60,9 +62,19 @@ export function nomeDoApp(visao: string | null): string | null {
   return null
 }
 
-export function nomeDaTela(arquivo: string): string {
-  const base = arquivo.replace(/\.svg$/i, '').replace(/[-_]+/g, ' ').replace(/^tela\s+/i, '').trim()
-  return base.charAt(0).toUpperCase() + base.slice(1)
+// Telas decididas pela mesa: cada "### " dentro de "## Telas" em spec/visual.md.
+export function telasDoVisual(visual: string | null): string[] {
+  if (!visual) return []
+  const telas: string[] = []
+  let dentro = false
+  for (const linha of visual.split('\n')) {
+    if (/^##\s/.test(linha)) dentro = /^##\s+telas\b/i.test(linha)
+    else if (dentro && /^###\s/.test(linha)) {
+      const nome = limpar(linha.replace(/^###\s+/, '').replace(/^tela\s*(de|:)?\s*/i, ''))
+      if (nome) telas.push(nome.charAt(0).toUpperCase() + nome.slice(1))
+    }
+  }
+  return telas
 }
 
 export function contarPlano(indice: string | null): { fases: number; ondas: number } {
@@ -84,16 +96,7 @@ async function medir($: Engine): Promise<Progresso> {
     if (!(await existe($, etapa.arquivo))) break
     feitas += 1
   }
-  let telas: string[] = []
-  try {
-    const lista = await $.fs.list('spec/wireframes')
-    telas = lista
-      .filter(item => item.kind === 'file' && /\.svg$/i.test(item.name))
-      .map(item => nomeDaTela(item.name))
-      .sort()
-  } catch {
-    telas = []
-  }
+  const telas = feitas >= 4 ? telasDoVisual(await ler($, 'spec/visual.md')) : []
   const { fases, ondas } = contarPlano(feitas === 7 ? await ler($, 'plan/indice.md') : null)
   return { feitas, nome: nomeDoApp(await ler($, 'spec/visao.md')), telas, fases, ondas }
 }
@@ -164,6 +167,14 @@ export const register: Register = on => {
   })
 
   on('tool.call', async ($, e, next) => {
+    if (e.tool === 'Agent' && (await read($, ativo))) {
+      await update($, ajudante, () => true)
+      try {
+        return await next(e)
+      } finally {
+        await update($, ajudante, () => false).catch(() => undefined)
+      }
+    }
     const resultado = await next(e)
     const caminho = (e as { file_path?: string }).file_path
     if (tocaSpec(caminho)) {
@@ -200,7 +211,10 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
     const agora = await read($, progresso)
-    if (!agora || !(await read($, ativo))) return next(e)
+    if (!agora || !(await read($, ativo)) || !(await read($, ajudante))) return next(e)
+    if (agora.feitas === 3) {
+      return next({ ...e, props: { ...e.props, message: 'A mesa de design está discutindo como o seu app fica' } })
+    }
     if (agora.feitas === 5) {
       return next({ ...e, props: { ...e.props, message: 'Pesquisando as melhores ferramentas para o seu app' } })
     }
@@ -238,7 +252,7 @@ export const register: Register = on => {
         <Text> </Text>
         {linhas}
         {telas.length > 0 ? <Text> </Text> : null}
-        {telas.length > 0 ? <Text bold>Telas aprovadas</Text> : null}
+        {telas.length > 0 ? <Text bold>Telas decididas pela mesa</Text> : null}
         {telas}
         {agora.fases > 0 ? <Text> </Text> : null}
         {agora.fases > 0 ? <Text bold>Plano: {agora.fases} fases · {agora.ondas} ondas</Text> : null}

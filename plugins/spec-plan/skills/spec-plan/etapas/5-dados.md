@@ -1,6 +1,6 @@
 # Etapa 5: O que o app guarda
 
-Leia spec/visao.md, spec/usuarios.md, spec/telas.md, spec/visual.md e os wireframes de spec/wireframes/.
+Leia spec/visao.md, spec/usuarios.md, spec/telas.md e spec/visual.md.
 
 Objetivo: registrar tudo que o app anota e mostra de volta.
 
@@ -15,7 +15,7 @@ INFORMAÇÕES NECESSÁRIAS
 
 CONDUÇÃO
 
-Não pergunte "o que o app guarda". Derive as coisas de spec/telas.md e dos wireframes (tudo que aparece numa tela vem de algum lugar) e proponha.
+Não pergunte "o que o app guarda". Derive as coisas de spec/telas.md e da arrumação de cada tela em spec/visual.md (tudo que aparece numa tela vem de algum lugar) e proponha.
 
 Abra com: "O app precisa guardar [lista das coisas derivadas]. De cada [coisa principal], o que você anota hoje?" Se a pessoa controla em planilha, pergunte direto: "Quais são as colunas da sua planilha de [coisa]?"
 

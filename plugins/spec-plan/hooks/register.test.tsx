@@ -1,6 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
 const VISAO = '# Visão\n\n**Nome provisório:** Estoque Fácil\n\nApp de estoque.\n'
+const VISUAL =
+  '# Visual\n\n## Navegação\n\nBarra embaixo.\n\n## Telas\n\n### Tela: Produtos\n\nLista.\n\n' +
+  '### Entrada de estoque\n\nFormulário.\n\n## Componentes\n\n### Botões\n\nPrincipal.\n'
 
 // Uma pasta de projeto de mentira: caminho relativo -> conteúdo.
 // O engine resolve os caminhos para absolutos, então compara pelo final.
@@ -8,7 +11,7 @@ function chave(arquivos: Record<string, string>, caminho: string): string | unde
   return Object.keys(arquivos).find(k => caminho === k || caminho.endsWith('/' + k))
 }
 
-function pasta(on: any, arquivos: Record<string, string>, wireframes: string[] = []) {
+function pasta(on: any, arquivos: Record<string, string>) {
   on('fs.exists', (_: unknown, e: { path: string }) => ({
     value: e.path === 'spec' || e.path.endsWith('/spec') || chave(arquivos, e.path) !== undefined,
   }))
@@ -16,10 +19,6 @@ function pasta(on: any, arquivos: Record<string, string>, wireframes: string[] =
     const k = chave(arquivos, e.path)
     if (k === undefined) throw new Error('ENOENT')
     return { value: arquivos[k] }
-  })
-  on('fs.list', (_: unknown, e: { path: string }) => {
-    if (!e.path.endsWith('spec/wireframes') || wireframes.length === 0) throw new Error('ENOENT')
-    return { value: wireframes.map(name => ({ name, kind: 'file', size: 10 })) }
   })
   on('command.register', () => ({ value: { command: 'seu-app' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -46,17 +45,18 @@ test('a faixa mostra a etapa atual de uma entrevista pela metade', async ($, on)
   }
 })
 
-test('o painel mostra o nome do app e as telas aprovadas', async ($, on) => {
+test('o painel mostra o nome do app e as telas decididas pela mesa', async ($, on) => {
   pasta(
     on,
-    { 'spec/visao.md': VISAO, 'spec/usuarios.md': 'x', 'spec/telas.md': 'x', 'spec/visual.md': 'x' },
-    ['tela-produtos.svg', 'entrada-de-estoque.svg'],
+    { 'spec/visao.md': VISAO, 'spec/usuarios.md': 'x', 'spec/telas.md': 'x', 'spec/visual.md': VISUAL },
   )
   await $.session.start({ cwd: '/app', surface: 'desktop', isInteractive: true })
 
   const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' } as any)
   expect((await ui.find({ type: 'Text', text: /Estoque/ }))?.text).toBe('Estoque Fácil')
-  expect((await ui.find({ type: 'Text', text: /Produtos/ }))?.text).toContain('Produtos')
+  expect((await ui.find({ type: 'Text', text: /Produtos/ }))?.text).toBe('  • Produtos')
+  expect((await ui.find({ type: 'Text', text: /Entrada/ }))?.text).toBe('  • Entrada de estoque')
+  expect(await ui.find({ type: 'Text', text: /Botões/ })).toBeUndefined()
   expect((await ui.find({ type: 'Text', text: /Etapa 5 de 7/ }))?.text).toBe('Etapa 5 de 7')
   await ui.unmount()
 })
@@ -92,4 +92,32 @@ test('avisa quando uma etapa termina', async ($, on) => {
   await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as any)
 
   expect(avisos).toContain('Etapa 2 concluída: quem usa')
+})
+
+test('o texto da espera muda só enquanto a mesa de design trabalha', async ($, on) => {
+  pasta(on, { 'spec/visao.md': VISAO, 'spec/usuarios.md': 'x', 'spec/telas.md': 'x' })
+  const ESPERA = { plugin: 'spec-plan', component: 'Spinner', surface: 'terminal', props: { message: 'Pensando' } }
+  let durante: string | undefined
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>{e.props.message}</Text>
+  })
+  on('tool.call', async () => {
+    const ui = await $.ui.mount(ESPERA as any)
+    durante = (await ui.find({ type: 'Text' }))?.text
+    await ui.unmount()
+    return { result: {} }
+  })
+  await $.session.start({ cwd: '/app', surface: 'terminal', isInteractive: true })
+
+  const antes = await $.ui.mount(ESPERA as any)
+  expect((await antes.find({ type: 'Text' }))?.text).toBe('Pensando')
+  await antes.unmount()
+
+  await $.tool.call({ tool: 'Agent', input: { description: 'mesa', prompt: 'x' } } as any)
+  expect(durante).toBe('A mesa de design está discutindo como o seu app fica')
+
+  const depois = await $.ui.mount(ESPERA as any)
+  expect((await depois.find({ type: 'Text' }))?.text).toBe('Pensando')
+  await depois.unmount()
 })
