@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface as Engine, Register } from 'claude-code'
 
-import type { Progresso } from '../types'
+import type { Fase, Onda, Progresso } from '../types'
 
 // As 7 etapas e o arquivo que cada uma grava quando termina.
 const ETAPAS = [
@@ -19,7 +19,7 @@ const TITULO = 'Seu app'
 
 // Mude o shape quando os campos de Progresso mudarem.
 const progresso = atom({ plugin: 'spec-plan', key: 'progresso' } as const, null, {
-  shape: 'progresso-1',
+  shape: 'progresso-2',
 })
 // Ligado quando o /spec-plan roda ou quando a pasta tem uma entrevista pela metade.
 const ativo = atom({ plugin: 'spec-plan', key: 'ativo' } as const, false)
@@ -77,17 +77,146 @@ export function telasDoVisual(visual: string | null): string[] {
   return telas
 }
 
-export function contarPlano(indice: string | null): { fases: number; ondas: number } {
-  if (!indice) return { fases: 0, ondas: 0 }
-  let fases = 0
-  let ondas = 0
-  for (const linha of indice.split('\n')) {
-    const celulas = linha.split('|').map(c => c.trim())
-    if (celulas.length < 3 || !/^\d+$/.test(celulas[1] ?? '')) continue
-    fases += 1
-    ondas += (celulas[celulas.length - 2] ?? '').match(/\d+\.\d+/g)?.length ?? 0
+function celulas(linha: string): string[] {
+  const partes = linha.split('|').map(c => c.trim())
+  if (linha.trim().startsWith('|')) partes.shift()
+  if (linha.trim().endsWith('|')) partes.pop()
+  return partes
+}
+
+function ehConcluida(status: string): boolean {
+  return /conclu[ií]d/i.test(status) && !/n[ãa]o\s+conclu/i.test(status)
+}
+
+function compararOndas(a: string, b: string): number {
+  const [a1 = 0, a2 = 0] = a.split('.').map(Number)
+  const [b1 = 0, b2 = 0] = b.split('.').map(Number)
+  return a1 - b1 || a2 - b2
+}
+
+type LinhaDaFase = { numero: number; nome: string; concluida: boolean; ondas: string[] }
+
+// A tabela "## Fases" e o "Última onda concluída" de plan/indice.md.
+export function lerIndice(indice: string | null): { fases: LinhaDaFase[]; ultima: string | null } {
+  const fases: LinhaDaFase[] = []
+  let ultima: string | null = null
+  for (const linha of (indice ?? '').split('\n')) {
+    const marca = /[úu]ltima onda conclu[ií]da\s*:?\s*\**\s*(\d+\.\d+)/i.exec(linha)
+    if (marca) ultima = marca[1] ?? null
+    if (!linha.includes('|')) continue
+    const c = celulas(linha)
+    if (c.length < 3 || !/^\d+$/.test(c[0] ?? '')) continue
+    fases.push({
+      numero: Number(c[0]),
+      nome: limpar(c[1] ?? ''),
+      concluida: c.length >= 5 && ehConcluida(c[c.length - 2] ?? ''),
+      ondas: (c[c.length - 1] ?? '').match(/\d+\.\d+/g) ?? [],
+    })
   }
-  return { fases, ondas }
+  return { fases, ultima }
+}
+
+type FaseDoArquivo = { numero: number | null; nome: string | null; ondas: Onda[] }
+
+// Um plan/faseN_nome.md: o título "# Fase N: nome" e cada "## Onda N.M: nome" com o seu "Status:".
+export function lerFase(texto: string | null): FaseDoArquivo {
+  const fase: FaseDoArquivo = { numero: null, nome: null, ondas: [] }
+  let atual: Onda | null = null
+  for (const linha of (texto ?? '').split('\n')) {
+    const titulo = /^#\s+fase\s+(\d+)\s*[:\-–—]?\s*(.*)$/i.exec(linha)
+    if (titulo) {
+      fase.numero = Number(titulo[1])
+      fase.nome = limpar(titulo[2] ?? '') || null
+      continue
+    }
+    const onda = /^##\s+onda\s+(\d+\.\d+)\s*[:\-–—]?\s*(.*)$/i.exec(linha)
+    if (onda) {
+      atual = { id: onda[1] ?? '', nome: limpar(onda[2] ?? '') || null, concluida: false }
+      fase.ondas.push(atual)
+      continue
+    }
+    if (/^##\s/.test(linha)) {
+      atual = null
+      continue
+    }
+    const status = /^[\s*_]*status[\s*_]*:\s*(.*)$/i.exec(linha)
+    if (atual && status) {
+      atual.concluida = ehConcluida(status[1] ?? '')
+      atual = null
+    }
+  }
+  return fase
+}
+
+// Junta o índice e os arquivos de fase. O índice manda na ordem e no nome das fases;
+// os arquivos de fase, no nome e no status de cada onda.
+export function montarFases(indice: string | null, arquivos: (string | null)[]): Fase[] {
+  const { fases: linhas, ultima } = lerIndice(indice)
+  const dosArquivos = arquivos.map(lerFase)
+  const ondas = new Map<string, Onda>()
+  for (const arquivo of dosArquivos) for (const onda of arquivo.ondas) ondas.set(onda.id, onda)
+
+  for (const arquivo of dosArquivos) {
+    if (arquivo.numero !== null && !linhas.some(l => l.numero === arquivo.numero)) {
+      linhas.push({ numero: arquivo.numero, nome: arquivo.nome ?? '', concluida: false, ondas: [] })
+    }
+  }
+  linhas.sort((a, b) => a.numero - b.numero)
+
+  const fases: Fase[] = linhas.map(linha => {
+    const ids = new Set(linha.ondas)
+    for (const id of ondas.keys()) if (id.split('.')[0] === String(linha.numero)) ids.add(id)
+    const nome = linha.nome || dosArquivos.find(a => a.numero === linha.numero)?.nome || ''
+    return {
+      numero: linha.numero,
+      nome,
+      concluida: linha.concluida,
+      ondas: [...ids].sort(compararOndas).map(id => ({
+        id,
+        nome: ondas.get(id)?.nome ?? null,
+        concluida: linha.concluida || !!ondas.get(id)?.concluida,
+      })),
+    }
+  })
+
+  // Tudo até a "Última onda concluída" do índice, na ordem, está concluído.
+  const todas = fases.flatMap(f => f.ondas)
+  const ate = ultima ? todas.findIndex(o => o.id === ultima) : -1
+  for (let i = 0; i <= ate; i++) {
+    const onda = todas[i]
+    if (onda) onda.concluida = true
+  }
+  for (const fase of fases) {
+    if (fase.ondas.length > 0 && fase.ondas.every(o => o.concluida)) fase.concluida = true
+  }
+  return fases
+}
+
+// A primeira fase não concluída e a primeira onda não concluída dela; null quando tudo está pronto.
+export function emConstrucao(fases: Fase[]): { fase: Fase; onda: Onda | null } | null {
+  for (const fase of fases) {
+    if (!fase.concluida) return { fase, onda: fase.ondas.find(o => !o.concluida) ?? null }
+  }
+  return null
+}
+
+function appPronto(agora: Progresso): boolean {
+  return agora.feitas === 7 && agora.fases.length > 0 && emConstrucao(agora.fases) === null
+}
+
+async function lerPlano($: Engine): Promise<Fase[]> {
+  const indice = await ler($, 'plan/indice.md')
+  let nomes: string[] = []
+  try {
+    nomes = (await $.fs.list('plan'))
+      .filter(e => e.kind === 'file' && /^fase\d+.*\.md$/i.test(e.name))
+      .map(e => e.name)
+  } catch {
+    // Sem pasta plan/ legível: fica só com o índice.
+  }
+  const arquivos: (string | null)[] = []
+  for (const nome of nomes) arquivos.push(await ler($, `plan/${nome}`))
+  return montarFases(indice, arquivos)
 }
 
 async function medir($: Engine): Promise<Progresso> {
@@ -97,11 +226,28 @@ async function medir($: Engine): Promise<Progresso> {
     feitas += 1
   }
   const telas = feitas >= 4 ? telasDoVisual(await ler($, 'spec/visual.md')) : []
-  const { fases, ondas } = contarPlano(feitas === 7 ? await ler($, 'plan/indice.md') : null)
-  return { feitas, nome: nomeDoApp(await ler($, 'spec/visao.md')), telas, fases, ondas }
+  const fases = feitas === 7 ? await lerPlano($) : []
+  return { feitas, nome: nomeDoApp(await ler($, 'spec/visao.md')), telas, fases }
 }
 
-// Relê os arquivos e avisa quando uma etapa acabou de ser concluída.
+function ondasConcluidas(fases: Fase[]): Set<string> {
+  return new Set(fases.flatMap(f => f.ondas.filter(o => o.concluida).map(o => o.id)))
+}
+
+// O aviso de quando a construção andou entre duas leituras, ou null.
+export function avisoDaConstrucao(antes: Fase[], agora: Fase[]): string | null {
+  const jaEram = ondasConcluidas(antes)
+  const novas = agora.flatMap(f => f.ondas).filter(o => o.concluida && !jaEram.has(o.id))
+  if (novas.length === 0) return null
+  if (emConstrucao(agora) === null) return 'Todas as ondas concluídas: o app está pronto'
+  const fase = agora.find(f => f.concluida && !antes.find(a => a.numero === f.numero)?.concluida)
+  if (fase) return `Fase ${fase.numero} concluída: ${fase.nome}`
+  const onda = novas[novas.length - 1]
+  if (!onda) return null
+  return `Onda ${onda.id} pronta para você testar${onda.nome ? `: ${onda.nome}` : ''}`
+}
+
+// Relê os arquivos e avisa quando uma etapa, onda ou fase acabou de ser concluída.
 async function recalcular($: Engine): Promise<Progresso> {
   const antes = await read($, progresso)
   const agora = await medir($)
@@ -112,6 +258,9 @@ async function recalcular($: Engine): Promise<Progresso> {
       const nome = ETAPAS[agora.feitas - 1]?.nome.toLowerCase() ?? ''
       $.ui.toast(`Etapa ${agora.feitas} concluída: ${nome}`)
     }
+  } else if (antes && antes.feitas === 7 && agora.feitas === 7) {
+    const aviso = avisoDaConstrucao(antes.fases, agora.fases)
+    if (aviso) $.ui.toast(aviso)
   }
   await update($, progresso, () => agora)
   return agora
@@ -138,11 +287,12 @@ export const register: Register = on => {
     const resultado = await next(e)
     await $.command.register({
       name: 'seu-app',
-      description: 'Abre o painel com o andamento da especificação do spec-plan',
+      description: 'Abre o painel com o andamento do app: entrevista, fases e ondas',
     })
     if (await existe($, 'spec')) {
       const agora = await recalcular($)
-      if (agora.feitas < 7) {
+      // Segue acompanhando durante a construção, e só sossega quando o app está pronto.
+      if (!appPronto(agora)) {
         await update($, ativo, () => true)
         if (e.isInteractive) void abrirPainel($)
       }
@@ -194,16 +344,36 @@ export const register: Register = on => {
     if (e.props.hasSurvey || !agora || !(await read($, ativo))) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const feitas = agora.feitas
-    const rotulo =
-      feitas < 7
-        ? `Etapa ${feitas + 1} de 7 · ${ETAPAS[feitas]?.nome ?? ''}`
-        : 'Documentação completa · próximo passo: construir'
+    if (feitas < 7 || agora.fases.length === 0) {
+      const rotulo =
+        feitas < 7
+          ? `Etapa ${feitas + 1} de 7 · ${ETAPAS[feitas]?.nome ?? ''}`
+          : 'Documentação completa · próximo passo: construir'
+      return (
+        <Box>
+          <Text color="claude" bold>spec-plan  </Text>
+          <Text color="success">{'●'.repeat(feitas)}</Text>
+          <Text color="suggestion">{feitas < 7 ? '●' : ''}</Text>
+          <Text dimColor>{'○'.repeat(Math.max(0, 6 - feitas))}</Text>
+          <Text>  {rotulo}</Text>
+        </Box>
+      )
+    }
+    // Construção: uma bolinha por fase.
+    const total = agora.fases.length
+    const prontas = agora.fases.filter(f => f.concluida).length
+    const atual = emConstrucao(agora.fases)
+    const rotulo = !atual
+      ? 'App pronto · todas as ondas concluídas'
+      : atual.onda
+        ? `Fase ${atual.fase.numero} de ${total} · Onda ${atual.onda.id}${atual.onda.nome ? ` · ${atual.onda.nome}` : ''}`
+        : `Fase ${atual.fase.numero} de ${total} · ${atual.fase.nome}`
     return (
       <Box>
         <Text color="claude" bold>spec-plan  </Text>
-        <Text color="success">{'●'.repeat(feitas)}</Text>
-        <Text color="suggestion">{feitas < 7 ? '●' : ''}</Text>
-        <Text dimColor>{'○'.repeat(Math.max(0, 6 - feitas))}</Text>
+        <Text color="success">{'●'.repeat(prontas)}</Text>
+        <Text color="suggestion">{atual ? '●' : ''}</Text>
+        <Text dimColor>{'○'.repeat(Math.max(0, total - prontas - (atual ? 1 : 0)))}</Text>
         <Text>  {rotulo}</Text>
       </Box>
     )
@@ -235,27 +405,64 @@ export const register: Register = on => {
       )
     }
     const feitas = agora.feitas
-    const linhas = ETAPAS.map((etapa, i) =>
-      i < feitas ? (
-        <Text color="success">✓ {etapa.nome}</Text>
-      ) : i === feitas ? (
-        <Text color="suggestion" bold>› {etapa.nome}</Text>
-      ) : (
-        <Text dimColor>· {etapa.nome}</Text>
-      ),
-    )
+    const construindo = feitas === 7 && agora.fases.length > 0
+    const atual = emConstrucao(agora.fases)
+    const todas = agora.fases.flatMap(f => f.ondas)
+    const prontas = todas.filter(o => o.concluida).length
+
+    const subtitulo =
+      feitas < 7
+        ? `Etapa ${feitas + 1} de 7`
+        : !construindo
+          ? 'Documentação completa'
+          : atual
+            ? `Construindo · ${prontas} de ${todas.length} ondas prontas`
+            : 'App pronto · todas as ondas concluídas'
+
+    const etapas = construindo
+      ? [<Text color="success">✓ Documentação completa</Text>]
+      : ETAPAS.map((etapa, i) =>
+          i < feitas ? (
+            <Text color="success">✓ {etapa.nome}</Text>
+          ) : i === feitas ? (
+            <Text color="suggestion" bold>› {etapa.nome}</Text>
+          ) : (
+            <Text dimColor>· {etapa.nome}</Text>
+          ),
+        )
+
+    const construcao = agora.fases.flatMap(fase => {
+      const titulo = `Fase ${fase.numero}${fase.nome ? ` · ${fase.nome}` : ''}`
+      if (fase.concluida) return [<Text color="success">✓ {titulo}</Text>]
+      if (fase !== atual?.fase) return [<Text dimColor>· {titulo}</Text>]
+      return [
+        <Text color="suggestion" bold>› {titulo}</Text>,
+        ...fase.ondas.map(onda => {
+          const texto = `${onda.id}${onda.nome ? ` ${onda.nome}` : ''}`
+          return onda.concluida ? (
+            <Text color="success">    ✓ {texto}</Text>
+          ) : onda === atual.onda ? (
+            <Text color="suggestion">    › {texto}</Text>
+          ) : (
+            <Text dimColor>    · {texto}</Text>
+          )
+        }),
+      ]
+    })
+
     const telas = agora.telas.map(tela => <Text>  • {tela}</Text>)
     return (
       <Box flexDirection="column">
         <Text bold>{agora.nome ?? 'Seu app'}</Text>
-        <Text dimColor>{feitas < 7 ? `Etapa ${feitas + 1} de 7` : 'Documentação completa'}</Text>
+        <Text dimColor>{subtitulo}</Text>
         <Text> </Text>
-        {linhas}
+        {etapas}
+        {construindo ? <Text> </Text> : null}
+        {construindo ? <Text bold>Construção</Text> : null}
+        {construindo ? construcao : null}
         {telas.length > 0 ? <Text> </Text> : null}
         {telas.length > 0 ? <Text bold>Telas decididas pela mesa</Text> : null}
         {telas}
-        {agora.fases > 0 ? <Text> </Text> : null}
-        {agora.fases > 0 ? <Text bold>Plano: {agora.fases} fases · {agora.ondas} ondas</Text> : null}
       </Box>
     )
   })

@@ -1,7 +1,7 @@
 {
   "name": "spec-plan",
   "description": "Entrevista guiada que transforma a ideia de um app em especificação e plano de construção em fases e ondas, para quem não programa.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "types": "./types/index.d.ts",
   "author": {
     "name": "Samuel Sublate"

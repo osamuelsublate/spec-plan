@@ -28,7 +28,7 @@ claude plugin install spec-plan --marketplace osamuelsublate/spec-plan
 2. Digite `/spec-plan`.
 3. Responda com suas palavras. Quando houver opções, é só clicar. Se fechar no meio, digite `/spec-plan` de novo: ela continua de onde parou.
 
-Enquanto a entrevista anda, uma faixa acima da caixa de mensagem mostra a etapa atual, um aviso aparece a cada etapa concluída e o painel **Seu app** vai se preenchendo com o nome do app, as etapas e as telas decididas pela mesa. Fechou o painel? Digite `/seu-app`. Isso aparece no terminal e no app desktop (em sessão local; sessões WSL e SSH do app não carregam plugins).
+Enquanto a entrevista anda, uma faixa acima da caixa de mensagem mostra a etapa atual, um aviso aparece a cada etapa concluída e o painel **Seu app** vai se preenchendo com o nome do app, as etapas e as telas decididas pela mesa. Depois, durante a construção, a faixa e o painel seguem o plano: a faixa mostra a fase e a onda em construção, o painel lista as fases com as ondas da fase atual, e um aviso aparece quando uma onda fica pronta para você testar e quando uma fase termina. Fechou o painel? Digite `/seu-app`. Isso aparece no terminal e no app desktop (em sessão local; sessões WSL e SSH do app não carregam plugins).
 
 ## As sete etapas
 

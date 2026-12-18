@@ -1,5 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
+import { montarFases } from './register'
+
 const VISAO = '# Visão\n\n**Nome provisório:** Estoque Fácil\n\nApp de estoque.\n'
 const VISUAL =
   '# Visual\n\n## Navegação\n\nBarra embaixo.\n\n## Telas\n\n### Tela: Produtos\n\nLista.\n\n' +
@@ -20,9 +22,43 @@ function pasta(on: any, arquivos: Record<string, string>) {
     if (k === undefined) throw new Error('ENOENT')
     return { value: arquivos[k] }
   })
+  on('fs.list', (_: unknown, e: { path: string }) => {
+    const pastaPedida = e.path.replace(/\/+$/, '').split('/').pop()
+    return {
+      value: Object.keys(arquivos)
+        .filter(k => k.split('/').slice(0, -1).join('/') === pastaPedida)
+        .map(k => ({ name: k.split('/').pop(), kind: 'file', size: 1, mtimeMs: 0 })),
+    }
+  })
   on('command.register', () => ({ value: { command: 'seu-app' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+}
+
+// Os arquivos como o plano os grava (etapas/7-plano.md).
+const INDICE =
+  '# Plano de construção: Estoque Fácil\n\n## Onde estamos\nFase ativa: 1\nOnda ativa: 1.2\n' +
+  'Última onda concluída: 1.1\nAtualizado em: hoje\n\n## Fases\n' +
+  '| Fase | Nome | O que a pessoa consegue fazer ao final | Status | Ondas |\n' +
+  '|---|---|---|---|---|\n' +
+  '| 1 | Esqueleto | Entrar e cadastrar produto | em andamento | 1.1, 1.2 |\n' +
+  '| 2 | Movimento | Dar entrada e saída | pendente | 2.1, 2.2 |\n'
+const FASE1 =
+  '# Fase 1: Esqueleto\n\nObjetivo: x\n\n## Onda 1.1: Login\nStatus: concluída\nObjetivo: x\n' +
+  'Teste da pessoa:\n1. Abra\n\n## Onda 1.2: Mandar formato\nStatus: pendente\nObjetivo: y\n'
+const FASE2 =
+  '# Fase 2: Movimento\n\n## Onda 2.1: Entrada de estoque\nStatus: pendente\n\n## Onda 2.2: Saída\nStatus: pendente\n'
+const DOCUMENTADO = {
+  'spec/visao.md': VISAO,
+  'spec/usuarios.md': 'x',
+  'spec/telas.md': 'x',
+  'spec/visual.md': VISUAL,
+  'spec/dados.md': 'x',
+  'spec/arquitetura.md': 'x',
+  'plan/indice.md': INDICE,
+  'plan/fase1_esqueleto.md': FASE1,
+  'plan/fase2_movimento.md': FASE2,
+  'plan/mapa.md': 'x',
 }
 
 const FAIXA = { plugin: 'spec-plan', component: 'AbovePrompt', props: { hasSurvey: false } } as const
@@ -120,4 +156,72 @@ test('o texto da espera muda só enquanto a mesa de design trabalha', async ($, 
   const depois = await $.ui.mount(ESPERA as any)
   expect((await depois.find({ type: 'Text' }))?.text).toBe('Pensando')
   await depois.unmount()
+})
+
+test('lê fases e ondas do índice e dos arquivos de fase', async () => {
+  const fases = montarFases(INDICE, [FASE1, FASE2])
+  expect(fases.map(f => `${f.numero} ${f.nome} ${f.concluida}`)).toEqual(['1 Esqueleto false', '2 Movimento false'])
+  expect(fases[0]?.ondas).toEqual([
+    { id: '1.1', nome: 'Login', concluida: true },
+    { id: '1.2', nome: 'Mandar formato', concluida: false },
+  ])
+  // Só o índice, sem arquivos de fase: a "Última onda concluída" basta.
+  const soIndice = montarFases(INDICE, [])
+  expect(soIndice[0]?.ondas.map(o => o.concluida)).toEqual([true, false])
+  // A fase com todas as ondas concluídas conta como concluída.
+  const fechada = montarFases(INDICE, [FASE1.replace('Status: pendente', 'Status: concluída'), FASE2])
+  expect(fechada[0]?.concluida).toBe(true)
+})
+
+test('com a documentação pronta, uma sessão nova mostra a fase e a onda em construção', async ($, on) => {
+  pasta(on, { ...DOCUMENTADO })
+  await $.session.start({ cwd: '/app', surface: 'desktop', isInteractive: true })
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...FAIXA, surface } as any)
+    const rotulo = await ui.find({ type: 'Text', text: /Fase/ })
+    expect(rotulo?.text).toBe('  Fase 1 de 2 · Onda 1.2 · Mandar formato')
+    await ui.unmount()
+  }
+})
+
+test('o painel lista as fases e as ondas da fase em andamento', async ($, on) => {
+  pasta(on, { ...DOCUMENTADO })
+  await $.session.start({ cwd: '/app', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PAINEL, surface: 'desktop' } as any)
+  expect((await ui.find({ type: 'Text', text: /Construindo/ }))?.text).toBe('Construindo · 1 de 4 ondas prontas')
+  expect((await ui.find({ type: 'Text', text: /Fase 1/ }))?.text).toBe('› Fase 1 · Esqueleto')
+  expect((await ui.find({ type: 'Text', text: /1\.1/ }))?.text).toBe('    ✓ 1.1 Login')
+  expect((await ui.find({ type: 'Text', text: /1\.2/ }))?.text).toBe('    › 1.2 Mandar formato')
+  expect((await ui.find({ type: 'Text', text: /Fase 2/ }))?.text).toBe('· Fase 2 · Movimento')
+  // As ondas das fases seguintes ficam recolhidas.
+  expect(await ui.find({ type: 'Text', text: /2\.1/ })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: /Documentação/ }))?.text).toBe('✓ Documentação completa')
+  await ui.unmount()
+})
+
+test('avisa quando uma onda e quando uma fase ficam prontas', async ($, on) => {
+  const arquivos: Record<string, string> = { ...DOCUMENTADO }
+  pasta(on, arquivos)
+  const avisos: string[] = []
+  on('ui.toast', (_: unknown, e: { text: string }) => {
+    avisos.push(e.text)
+    return { value: undefined }
+  })
+  on('turn.complete', () => ({ text: 'ok' }))
+  const fim = { answer: 'ok', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' } as any
+  await $.session.start({ cwd: '/app', surface: 'terminal', isInteractive: true })
+
+  arquivos['plan/fase1_esqueleto.md'] = FASE1.replace('Status: pendente', 'Status: concluída')
+  await $.turn.complete(fim)
+  expect(avisos).toEqual(['Fase 1 concluída: Esqueleto'])
+
+  arquivos['plan/fase2_movimento.md'] = FASE2.replace('Status: pendente', 'Status: concluída')
+  await $.turn.complete(fim)
+  expect(avisos[1]).toBe('Onda 2.1 pronta para você testar: Entrada de estoque')
+
+  arquivos['plan/fase2_movimento.md'] = FASE2.replaceAll('Status: pendente', 'Status: concluída')
+  await $.turn.complete(fim)
+  expect(avisos[2]).toBe('Todas as ondas concluídas: o app está pronto')
 })

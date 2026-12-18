@@ -1,3 +1,18 @@
+export type Onda = {
+  /** Número da onda, como "1.2". */
+  id: string
+  /** Nome da onda, tirado de "## Onda 1.2: nome" no arquivo da fase. */
+  nome: string | null
+  concluida: boolean
+}
+
+export type Fase = {
+  numero: number
+  nome: string
+  concluida: boolean
+  ondas: Onda[]
+}
+
 export type Progresso = {
   /** Quantas etapas, da primeira em diante, já gravaram o seu arquivo (0 a 7). */
   feitas: number
@@ -5,9 +20,8 @@ export type Progresso = {
   nome: string | null
   /** Telas decididas pela mesa de design ("### " em "## Telas" de spec/visual.md). */
   telas: string[]
-  /** Fases e ondas contadas em plan/indice.md. */
-  fases: number
-  ondas: number
+  /** Fases e ondas de plan/indice.md e plan/faseN_*.md, com o que já foi concluído. */
+  fases: Fase[]
 }
 
 declare module 'claude-code' {
