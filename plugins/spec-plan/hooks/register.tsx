@@ -19,16 +19,27 @@ const TITULO = 'Seu app'
 
 // Mude o shape quando os campos de Progresso mudarem.
 const progresso = atom({ plugin: 'spec-plan', key: 'progresso' } as const, null, {
-  shape: 'progresso-2',
+  shape: 'progresso-3',
 })
 // Ligado quando o /spec-plan roda ou quando a pasta tem uma entrevista pela metade.
 const ativo = atom({ plugin: 'spec-plan', key: 'ativo' } as const, false)
 // Ligado enquanto um ajudante (mesa de design, pesquisa, plano) trabalha.
 const ajudante = atom({ plugin: 'spec-plan', key: 'ajudante' } as const, false)
 
+// Caminho a partir da raiz do projeto. O Claude roda "cd backend" para testar,
+// e o diretório da sessão vai junto; a raiz não muda com cd.
+async function naRaiz($: Engine, caminho: string): Promise<string> {
+  try {
+    const raiz = await $.session.root()
+    return `${raiz.replace(/[\\/]+$/, '')}/${caminho}`
+  } catch {
+    return caminho
+  }
+}
+
 async function existe($: Engine, caminho: string): Promise<boolean> {
   try {
-    return await $.fs.exists(caminho)
+    return await $.fs.exists(await naRaiz($, caminho))
   } catch {
     return false
   }
@@ -36,7 +47,7 @@ async function existe($: Engine, caminho: string): Promise<boolean> {
 
 async function ler($: Engine, caminho: string): Promise<string | null> {
   try {
-    return await $.fs.read(caminho)
+    return await $.fs.read(await naRaiz($, caminho))
   } catch {
     return null
   }
@@ -118,10 +129,13 @@ export function lerIndice(indice: string | null): { fases: LinhaDaFase[]; ultima
 
 type FaseDoArquivo = { numero: number | null; nome: string | null; ondas: Onda[] }
 
-// Um plan/faseN_nome.md: o título "# Fase N: nome" e cada "## Onda N.M: nome" com o seu "Status:".
+// Um plan/faseN_nome.md: o título "# Fase N: nome" e, em cada "## Onda N.M: nome",
+// o "Status:", a "Entrega:" e os passos de "Teste da pessoa:".
 export function lerFase(texto: string | null): FaseDoArquivo {
   const fase: FaseDoArquivo = { numero: null, nome: null, ondas: [] }
   let atual: Onda | null = null
+  let temStatus = false
+  let noTeste = false
   for (const linha of (texto ?? '').split('\n')) {
     const titulo = /^#\s+fase\s+(\d+)\s*[:\-–—]?\s*(.*)$/i.exec(linha)
     if (titulo) {
@@ -131,18 +145,35 @@ export function lerFase(texto: string | null): FaseDoArquivo {
     }
     const onda = /^##\s+onda\s+(\d+\.\d+)\s*[:\-–—]?\s*(.*)$/i.exec(linha)
     if (onda) {
-      atual = { id: onda[1] ?? '', nome: limpar(onda[2] ?? '') || null, concluida: false }
+      atual = { id: onda[1] ?? '', nome: limpar(onda[2] ?? '') || null, concluida: false, entrega: null, teste: [] }
       fase.ondas.push(atual)
+      temStatus = false
+      noTeste = false
       continue
     }
     if (/^##\s/.test(linha)) {
       atual = null
       continue
     }
-    const status = /^[\s*_]*status[\s*_]*:\s*(.*)$/i.exec(linha)
-    if (atual && status) {
-      atual.concluida = ehConcluida(status[1] ?? '')
-      atual = null
+    if (!atual) continue
+    const passo = /^\s*\d+[.)]\s+(.*)$/.exec(linha)
+    if (noTeste && passo) {
+      const texto = limpar(passo[1] ?? '')
+      if (texto) atual.teste.push(texto)
+      continue
+    }
+    if (noTeste && linha.trim()) noTeste = false
+    const campo = /^[\s*_]*([a-zà-ú ]+?)[\s*_]*:[\s*_]*(.*)$/i.exec(linha)
+    if (!campo) continue
+    const nomeCampo = (campo[1] ?? '').trim().toLowerCase()
+    const valor = limpar(campo[2] ?? '')
+    if (nomeCampo === 'status' && !temStatus) {
+      atual.concluida = ehConcluida(valor)
+      temStatus = true
+    } else if (nomeCampo === 'entrega' && valor) {
+      atual.entrega = valor
+    } else if (nomeCampo === 'teste da pessoa') {
+      noTeste = true
     }
   }
   return fase
@@ -175,6 +206,8 @@ export function montarFases(indice: string | null, arquivos: (string | null)[]):
         id,
         nome: ondas.get(id)?.nome ?? null,
         concluida: linha.concluida || !!ondas.get(id)?.concluida,
+        entrega: ondas.get(id)?.entrega ?? null,
+        teste: ondas.get(id)?.teste ?? [],
       })),
     }
   })
@@ -208,7 +241,7 @@ async function lerPlano($: Engine): Promise<Fase[]> {
   const indice = await ler($, 'plan/indice.md')
   let nomes: string[] = []
   try {
-    nomes = (await $.fs.list('plan'))
+    nomes = (await $.fs.list(await naRaiz($, 'plan')))
       .filter(e => e.kind === 'file' && /^fase\d+.*\.md$/i.test(e.name))
       .map(e => e.name)
   } catch {
@@ -244,7 +277,7 @@ export function avisoDaConstrucao(antes: Fase[], agora: Fase[]): string | null {
   if (fase) return `Fase ${fase.numero} concluída: ${fase.nome}`
   const onda = novas[novas.length - 1]
   if (!onda) return null
-  return `Onda ${onda.id} pronta para você testar${onda.nome ? `: ${onda.nome}` : ''}`
+  return `Onda ${onda.id} pronta para você testar${onda.nome ? `: ${onda.nome}` : ''}. O passo a passo está no painel`
 }
 
 // Relê os arquivos e avisa quando uma etapa, onda ou fase acabou de ser concluída.
@@ -260,7 +293,11 @@ async function recalcular($: Engine): Promise<Progresso> {
     }
   } else if (antes && antes.feitas === 7 && agora.feitas === 7) {
     const aviso = avisoDaConstrucao(antes.fases, agora.fases)
-    if (aviso) $.ui.toast(aviso)
+    if (aviso) {
+      $.ui.toast(aviso)
+      // O passo a passo do teste está no painel.
+      void abrirPainel($)
+    }
   }
   await update($, progresso, () => agora)
   return agora
@@ -450,6 +487,17 @@ export const register: Register = on => {
       ]
     })
 
+    // A última onda concluída é a que espera o teste da pessoa.
+    const paraTestar = construindo ? todas.filter(o => o.concluida).pop() : undefined
+    const teste = paraTestar
+      ? [
+          <Text> </Text>,
+          <Text bold color="claude">Para testar: onda {paraTestar.id}{paraTestar.nome ? ` · ${paraTestar.nome}` : ''}</Text>,
+          ...(paraTestar.entrega ? [<Text>O que ficou pronto: {paraTestar.entrega}</Text>] : []),
+          ...paraTestar.teste.map((passo, i) => <Text>  {i + 1}. {passo}</Text>),
+        ]
+      : []
+
     const telas = agora.telas.map(tela => <Text>  • {tela}</Text>)
     return (
       <Box flexDirection="column">
@@ -460,6 +508,7 @@ export const register: Register = on => {
         {construindo ? <Text> </Text> : null}
         {construindo ? <Text bold>Construção</Text> : null}
         {construindo ? construcao : null}
+        {teste}
         {telas.length > 0 ? <Text> </Text> : null}
         {telas.length > 0 ? <Text bold>Telas decididas pela mesa</Text> : null}
         {telas}

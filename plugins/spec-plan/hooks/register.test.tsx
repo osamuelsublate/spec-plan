@@ -45,7 +45,9 @@ const INDICE =
   '| 2 | Movimento | Dar entrada e saída | pendente | 2.1, 2.2 |\n'
 const FASE1 =
   '# Fase 1: Esqueleto\n\nObjetivo: x\n\n## Onda 1.1: Login\nStatus: concluída\nObjetivo: x\n' +
-  'Teste da pessoa:\n1. Abra\n\n## Onda 1.2: Mandar formato\nStatus: pendente\nObjetivo: y\n'
+  'Entrega: Você entra no app com a sua conta.\nTeste da pessoa:\n1. Abra o app\n2. Entre com a conta de teste\n' +
+  '3. Deve aparecer a Biblioteca vazia\n4. Tente uma senha errada, deve aparecer "Senha incorreta"\n\n' +
+  '## Onda 1.2: Mandar formato\nStatus: pendente\nObjetivo: y\n'
 const FASE2 =
   '# Fase 2: Movimento\n\n## Onda 2.1: Entrada de estoque\nStatus: pendente\n\n## Onda 2.2: Saída\nStatus: pendente\n'
 const DOCUMENTADO = {
@@ -162,8 +164,19 @@ test('lê fases e ondas do índice e dos arquivos de fase', async () => {
   const fases = montarFases(INDICE, [FASE1, FASE2])
   expect(fases.map(f => `${f.numero} ${f.nome} ${f.concluida}`)).toEqual(['1 Esqueleto false', '2 Movimento false'])
   expect(fases[0]?.ondas).toEqual([
-    { id: '1.1', nome: 'Login', concluida: true },
-    { id: '1.2', nome: 'Mandar formato', concluida: false },
+    {
+      id: '1.1',
+      nome: 'Login',
+      concluida: true,
+      entrega: 'Você entra no app com a sua conta.',
+      teste: [
+        'Abra o app',
+        'Entre com a conta de teste',
+        'Deve aparecer a Biblioteca vazia',
+        'Tente uma senha errada, deve aparecer "Senha incorreta"',
+      ],
+    },
+    { id: '1.2', nome: 'Mandar formato', concluida: false, entrega: null, teste: [] },
   ])
   // Só o índice, sem arquivos de fase: a "Última onda concluída" basta.
   const soIndice = montarFases(INDICE, [])
@@ -219,9 +232,62 @@ test('avisa quando uma onda e quando uma fase ficam prontas', async ($, on) => {
 
   arquivos['plan/fase2_movimento.md'] = FASE2.replace('Status: pendente', 'Status: concluída')
   await $.turn.complete(fim)
-  expect(avisos[1]).toBe('Onda 2.1 pronta para você testar: Entrada de estoque')
+  expect(avisos[1]).toBe('Onda 2.1 pronta para você testar: Entrada de estoque. O passo a passo está no painel')
 
   arquivos['plan/fase2_movimento.md'] = FASE2.replaceAll('Status: pendente', 'Status: concluída')
   await $.turn.complete(fim)
   expect(avisos[2]).toBe('Todas as ondas concluídas: o app está pronto')
+})
+
+test('o painel mostra o que ficou pronto e o passo a passo do teste da última onda', async ($, on) => {
+  pasta(on, { ...DOCUMENTADO })
+  await $.session.start({ cwd: '/app', surface: 'desktop', isInteractive: true })
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PAINEL, surface } as any)
+    expect((await ui.find({ type: 'Text', text: /Para testar/ }))?.text).toBe('Para testar: onda 1.1 · Login')
+    expect((await ui.find({ type: 'Text', text: /ficou pronto/ }))?.text).toBe(
+      'O que ficou pronto: Você entra no app com a sua conta.',
+    )
+    expect((await ui.find({ type: 'Text', text: /senha errada/ }))?.text).toBe(
+      '  4. Tente uma senha errada, deve aparecer "Senha incorreta"',
+    )
+    await ui.unmount()
+  }
+})
+
+test('depois de um cd para o backend, a faixa continua na construção', async ($, on) => {
+  // Só responde pelos caminhos dentro de /app; em /app/backend não há spec/.
+  const arquivos: Record<string, string> = { ...DOCUMENTADO }
+  const dentro = (caminho: string) => {
+    const relativo = caminho.startsWith('/app/') ? caminho.slice('/app/'.length) : null
+    return relativo !== null && relativo in arquivos ? relativo : undefined
+  }
+  on('session.root', () => ({ value: '/app' }))
+  on('session.cwd', () => ({ value: '/app/backend' }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path === '/app/spec' || dentro(e.path) !== undefined }))
+  on('fs.read', (_: unknown, e: { path: string }) => {
+    const k = dentro(e.path)
+    const texto = k === undefined ? undefined : arquivos[k]
+    if (texto === undefined) throw new Error('ENOENT')
+    return { value: texto }
+  })
+  on('fs.list', (_: unknown, e: { path: string }) => ({
+    value:
+      e.path === '/app/plan'
+        ? Object.keys(arquivos)
+            .filter(k => k.startsWith('plan/'))
+            .map(k => ({ name: k.slice(5), kind: 'file' as const, isLink: false, size: 1, mtimeMs: 0 }))
+        : [],
+  }))
+  on('command.register', () => ({ value: { command: 'seu-app' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('turn.complete', () => ({ text: 'ok' }))
+  await $.session.start({ cwd: '/app', surface: 'desktop', isInteractive: true })
+  await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' } as any)
+
+  const ui = await $.ui.mount({ ...FAIXA, surface: 'desktop' } as any)
+  expect((await ui.find({ type: 'Text', text: /Fase/ }))?.text).toBe('  Fase 1 de 2 · Onda 1.2 · Mandar formato')
+  await ui.unmount()
 })

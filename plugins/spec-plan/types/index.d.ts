@@ -4,6 +4,10 @@ export type Onda = {
   /** Nome da onda, tirado de "## Onda 1.2: nome" no arquivo da fase. */
   nome: string | null
   concluida: boolean
+  /** O que existe no app ao final da onda (a linha "Entrega:"). */
+  entrega: string | null
+  /** Os passos numerados de "Teste da pessoa:". */
+  teste: string[]
 }
 
 export type Fase = {
